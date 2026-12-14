@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Extração de unidades administrativas</title>
+  <style>
+    :root {
+      color-scheme: light;
+      font-family: system-ui, sans-serif;
+      color: #172033;
+      background: #f3f5f8;
+    }
+    body {
+      margin: 0;
+      padding: 3rem 1rem;
+    }
+    main {
+      max-width: 760px;
+      margin: 0 auto;
+      padding: 2rem;
+      background: white;
+      border: 1px solid #dfe4ec;
+      border-radius: 12px;
+      box-shadow: 0 8px 24px #17203312;
+    }
+    h1 { margin-top: 0; font-size: 1.6rem; }
+    p { line-height: 1.5; }
+    input, button { font: inherit; }
+    input[type="file"] {
+      display: block;
+      width: 100%;
+      margin: 1.25rem 0;
+    }
+    button {
+      border: 0;
+      border-radius: 6px;
+      padding: 0.7rem 1rem;
+      color: white;
+      background: #174ea6;
+      cursor: pointer;
+    }
+    button:hover { background: #123d82; }
+    .hint { color: #536078; font-size: 0.92rem; }
+    .error {
+      margin-top: 1.5rem;
+      padding: 0.9rem;
+      border-radius: 6px;
+      color: #8b1e1e;
+      background: #fff0f0;
+    }
+    pre {
+      overflow-x: auto;
+      padding: 1rem;
+      border-radius: 6px;
+      background: #f3f5f8;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Extração de unidades administrativas</h1>
+    <p>Envie de 1 a {{ max_documents }} PDFs para extrair as unidades mencionadas.</p>
+    <p class="hint">Limite total: 50 MB. Os PDFs serão enviados ao Gemini para análise e não serão armazenados neste servidor.</p>
+    <form method="post" enctype="multipart/form-data">
+      <label for="documents">Documentos PDF</label>
+      <input id="documents" name="documents" type="file" accept=".pdf,application/pdf" multiple required>
+      <button type="submit">Extrair informações</button>
+    </form>
+
+    {% if error %}
+      <div class="error" role="alert">{{ error }}</div>
+    {% endif %}
+
+    {% if resultado %}
+      <h2>Resultado</h2>
+      <pre>{{ resultado }}</pre>
+    {% endif %}
+  </main>
+</body>
+</html>
