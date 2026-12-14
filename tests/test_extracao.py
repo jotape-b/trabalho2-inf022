@@ -28,15 +28,17 @@ class ExtracaoTests(unittest.TestCase):
             ("primeiro.pdf", io.BytesIO(b"%PDF-1.7")),
             ("segundo.pdf", io.BytesIO(b"%PDF-1.7")),
         ]
+        progress = Mock()
 
         with patch("extracao._criar_cliente", return_value=client):
-            resultado = extrair_documentos(documents)
+            resultado = extrair_documentos(documents, on_progress=progress)
 
         self.assertEqual(json.loads(resultado), {"DG": "Diretoria-Geral"})
         self.assertEqual(files.upload.call_count, 2)
         conteudos = models.generate_content.call_args.kwargs["contents"]
         self.assertIn(PROMPT, conteudos)
         self.assertEqual(files.delete.call_count, 2)
+        progress.assert_called_once_with("gemini-4-hydrogen", 1, 3, 8)
 
     def test_requires_at_least_one_document(self):
         with patch("extracao._criar_cliente") as criar_cliente:

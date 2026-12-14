@@ -1,6 +1,10 @@
+import io
+import json
+from queue import Queue
+from threading import Thread
 from pathlib import Path
 
-from flask import Flask, render_template, request
+from flask import Flask, Response, jsonify, render_template, request
 from google.genai.errors import APIError
 from werkzeug.exceptions import RequestEntityTooLarge
 from werkzeug.utils import secure_filename
@@ -74,6 +78,59 @@ def index():
             max_documents=MAX_DOCUMENTS,
         ),
         status,
+    )
+
+
+@app.post("/processar")
+def processar():
+    try:
+        documentos = _obter_documentos()
+    except ValueError as exc:
+        return jsonify(error=str(exc)), 400
+
+    # Keep worker inputs independent from Flask's request-scoped upload streams.
+    documentos = [(nome, io.BytesIO(arquivo.read())) for nome, arquivo in documentos]
+    eventos = Queue()
+
+    def reportar_progresso(modelo, tentativa, total_tentativas_modelo, restantes):
+        eventos.put(
+            {
+                "type": "progress",
+                "model": modelo,
+                "attempt": tentativa,
+                "attempts_per_model": total_tentativas_modelo,
+                "attempts_remaining": restantes,
+            }
+        )
+
+    def executar_extracao():
+        try:
+            resultado = extrair_documentos(documentos, on_progress=reportar_progresso)
+            eventos.put({"type": "complete", "result": resultado})
+        except ValueError as exc:
+            eventos.put({"type": "error", "message": str(exc)})
+        except RuntimeError as exc:
+            eventos.put({"type": "error", "message": str(exc)})
+        except APIError as exc:
+            eventos.put({"type": "error", "message": f"Falha ao consultar o Gemini: {exc}"})
+        finally:
+            for _, arquivo in documentos:
+                arquivo.close()
+            eventos.put(None)
+
+    Thread(target=executar_extracao, daemon=True).start()
+
+    def transmitir_eventos():
+        while True:
+            evento = eventos.get()
+            if evento is None:
+                break
+            yield json.dumps(evento, ensure_ascii=False) + "\n"
+
+    return Response(
+        transmitir_eventos(),
+        mimetype="application/x-ndjson",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )
 
 

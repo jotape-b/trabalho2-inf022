@@ -3,7 +3,7 @@ import os
 import time
 import unicodedata
 from pathlib import Path
-from typing import BinaryIO, Sequence
+from typing import BinaryIO, Callable, Optional, Sequence
 
 from dotenv import load_dotenv
 from google import genai
@@ -11,6 +11,7 @@ from google.genai import types
 from google.genai.errors import APIError
 
 MAX_DOCUMENTS = 5
+MAX_TENTATIVAS_POR_MODELO = 3
 
 MODELOS_DISPONIVEIS = [
     "gemini-4-hydrogen",
@@ -59,7 +60,10 @@ def _criar_cliente() -> genai.Client:
     return genai.Client(api_key=api_key)
 
 
-def extrair_documentos(documentos: Sequence[tuple[str, BinaryIO]]) -> str:
+def extrair_documentos(
+    documentos: Sequence[tuple[str, BinaryIO]],
+    on_progress: Optional[Callable[[str, int, int, int], None]] = None,
+) -> str:
     if not documentos:
         raise ValueError("Selecione ao menos um arquivo PDF.")
     if len(documentos) > MAX_DOCUMENTS:
@@ -88,8 +92,18 @@ def extrair_documentos(documentos: Sequence[tuple[str, BinaryIO]]) -> str:
         )
 
         response = None
+        numero_tentativa = 0
+        total_tentativas = len(MODELOS_DISPONIVEIS) * MAX_TENTATIVAS_POR_MODELO
         for modelo in MODELOS_DISPONIVEIS:
-            for tentativa in range(1, 4):
+            for tentativa in range(1, MAX_TENTATIVAS_POR_MODELO + 1):
+                numero_tentativa += 1
+                if on_progress is not None:
+                    on_progress(
+                        modelo,
+                        tentativa,
+                        MAX_TENTATIVAS_POR_MODELO,
+                        total_tentativas - numero_tentativa,
+                    )
                 try:
                     response = client.models.generate_content(
                         model=modelo,
@@ -100,7 +114,7 @@ def extrair_documentos(documentos: Sequence[tuple[str, BinaryIO]]) -> str:
                 except APIError as exc:
                     if exc.code not in (429, 503):
                         raise
-                    if tentativa < 3:
+                    if tentativa < MAX_TENTATIVAS_POR_MODELO:
                         time.sleep(10)
             if response is not None:
                 break

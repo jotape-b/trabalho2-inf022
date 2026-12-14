@@ -18,7 +18,8 @@ class AppTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertIn(b'type="file"', response.data)
         self.assertIn(b'id="progress"', response.data)
-        self.assertIn(b'aria-busy="true"', response.data)
+        self.assertIn(b'aria-busy="false"', response.data)
+        self.assertIn(b'id="progress-details"', response.data)
 
     @patch("app.extrair_documentos", return_value='{"DG": "Diretoria-Geral"}')
     def test_valid_pdf_returns_extraction_text(self, extrair):
@@ -32,6 +33,28 @@ class AppTests(unittest.TestCase):
         self.assertIn('"DG": "Diretoria-Geral"', unescape(response.get_data(as_text=True)))
         self.assertIn("Processamento concluído. Resultado recebido.", response.get_data(as_text=True))
         extrair.assert_called_once()
+
+    @patch("app.extrair_documentos")
+    def test_streams_progress_and_uses_independent_upload_stream(self, extrair):
+        def extrair_com_progresso(documentos, on_progress):
+            self.assertEqual(documentos[0][1].read(), b"%PDF-1.7\nconteudo")
+            on_progress("gemini-4-hydrogen", 2, 3, 7)
+            return '{"DG": "Diretoria-Geral"}'
+
+        extrair.side_effect = extrair_com_progresso
+        response = self.client.post(
+            "/processar",
+            data={"documents": (io.BytesIO(b"%PDF-1.7\nconteudo"), "org.pdf")},
+            content_type="multipart/form-data",
+            buffered=True,
+        )
+
+        self.assertEqual(response.status_code, 200)
+        body = response.get_data(as_text=True)
+        self.assertIn('"model": "gemini-4-hydrogen"', body)
+        self.assertIn('"attempt": 2', body)
+        self.assertIn('"attempts_remaining": 7', body)
+        self.assertIn('"type": "complete"', body)
 
     @patch("app.extrair_documentos")
     def test_rejects_non_pdf(self, extrair):
