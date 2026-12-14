@@ -41,6 +41,10 @@
       cursor: pointer;
     }
     button:hover { background: #123d82; }
+    button:disabled {
+      cursor: wait;
+      opacity: 0.7;
+    }
     .hint { color: #536078; font-size: 0.92rem; }
     .error {
       margin-top: 1.5rem;
@@ -48,6 +52,66 @@
       border-radius: 6px;
       color: #8b1e1e;
       background: #fff0f0;
+    }
+    .progress, .success {
+      margin-top: 1.5rem;
+      padding: 1rem;
+      border-radius: 8px;
+    }
+    .progress {
+      display: flex;
+      align-items: center;
+      gap: 1rem;
+      color: #173c70;
+      background: #eef5ff;
+    }
+    .progress[hidden] { display: none; }
+    .spinner {
+      flex: 0 0 1.5rem;
+      width: 1.5rem;
+      height: 1.5rem;
+      border: 3px solid #c8d8f0;
+      border-top-color: #174ea6;
+      border-radius: 50%;
+      animation: spin 0.8s linear infinite;
+    }
+    .progress-track {
+      height: 4px;
+      margin-top: 0.6rem;
+      overflow: hidden;
+      border-radius: 4px;
+      background: #d7e4f6;
+    }
+    .progress-bar {
+      width: 35%;
+      height: 100%;
+      border-radius: inherit;
+      background: #174ea6;
+      animation: progress 1.4s ease-in-out infinite;
+    }
+    .success {
+      color: #155b34;
+      background: #eaf7ef;
+    }
+    @keyframes spin {
+      to { transform: rotate(360deg); }
+    }
+    @keyframes progress {
+      from { transform: translateX(-110%); }
+      to { transform: translateX(310%); }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        scroll-behavior: auto !important;
+      }
+    }
+    @media (max-width: 520px) {
+      body { padding: 1rem 0.75rem; }
+      main { padding: 1.25rem; }
+      h1 { font-size: 1.35rem; }
+      button { width: 100%; }
     }
     pre {
       overflow-x: auto;
@@ -67,17 +131,55 @@
     <form method="post" enctype="multipart/form-data">
       <label for="documents">Documentos PDF</label>
       <input id="documents" name="documents" type="file" accept=".pdf,application/pdf" multiple required>
+      <p class="hint" id="file-summary" aria-live="polite"></p>
       <button type="submit">Extrair informações</button>
     </form>
+
+    <div id="progress" class="progress" role="status" aria-live="polite" aria-busy="true" hidden>
+      <span class="spinner" aria-hidden="true"></span>
+      <div>
+        <strong>Processamento em andamento</strong>
+        <div id="progress-message">Enviando arquivos para análise...</div>
+        <div class="progress-track" aria-hidden="true">
+          <div class="progress-bar"></div>
+        </div>
+      </div>
+    </div>
 
     {% if error %}
       <div class="error" role="alert">{{ error }}</div>
     {% endif %}
 
     {% if resultado %}
+      <div class="success" role="status">Processamento concluído. Resultado recebido.</div>
       <h2>Resultado</h2>
       <pre>{{ resultado }}</pre>
     {% endif %}
   </main>
+  <script>
+    const form = document.querySelector("form");
+    const fileInput = document.querySelector("#documents");
+    const fileSummary = document.querySelector("#file-summary");
+    const progress = document.querySelector("#progress");
+    const progressMessage = document.querySelector("#progress-message");
+    const submitButton = form.querySelector('button[type="submit"]');
+
+    fileInput.addEventListener("change", () => {
+      const count = fileInput.files.length;
+      fileSummary.textContent = count
+        ? `${count} arquivo${count === 1 ? "" : "s"} selecionado${count === 1 ? "" : "s"}.`
+        : "";
+    });
+
+    form.addEventListener("submit", () => {
+      const count = fileInput.files.length;
+      progressMessage.textContent = count
+        ? `Enviando ${count} arquivo${count === 1 ? "" : "s"} para análise...`
+        : "Enviando arquivos para análise...";
+      progress.hidden = false;
+      submitButton.disabled = true;
+      submitButton.textContent = "Processando...";
+    });
+  </script>
 </body>
 </html>

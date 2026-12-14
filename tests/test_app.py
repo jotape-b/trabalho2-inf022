@@ -17,6 +17,8 @@ class AppTests(unittest.TestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertIn(b'type="file"', response.data)
+        self.assertIn(b'id="progress"', response.data)
+        self.assertIn(b'aria-busy="true"', response.data)
 
     @patch("app.extrair_documentos", return_value='{"DG": "Diretoria-Geral"}')
     def test_valid_pdf_returns_extraction_text(self, extrair):
@@ -28,6 +30,7 @@ class AppTests(unittest.TestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertIn('"DG": "Diretoria-Geral"', unescape(response.get_data(as_text=True)))
+        self.assertIn("Processamento concluído. Resultado recebido.", response.get_data(as_text=True))
         extrair.assert_called_once()
 
     @patch("app.extrair_documentos")
