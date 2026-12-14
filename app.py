@@ -1,7 +1,7 @@
 import io
 import json
 from queue import Queue
-from threading import Thread
+from threading import Event, Thread
 from pathlib import Path
 
 from flask import Flask, Response, jsonify, render_template, request
@@ -9,7 +9,7 @@ from google.genai.errors import APIError
 from werkzeug.exceptions import RequestEntityTooLarge
 from werkzeug.utils import secure_filename
 
-from extracao import MAX_DOCUMENTS, extrair_documentos
+from extracao import MAX_DOCUMENTS, ProcessamentoCancelado, extrair_documentos
 
 MAX_REQUEST_SIZE = 50 * 1024 * 1024
 
@@ -91,6 +91,7 @@ def processar():
     # Keep worker inputs independent from Flask's request-scoped upload streams.
     documentos = [(nome, io.BytesIO(arquivo.read())) for nome, arquivo in documentos]
     eventos = Queue()
+    cancel_event = Event()
 
     def reportar_progresso(modelo, tentativa, total_tentativas_modelo, restantes):
         eventos.put(
@@ -105,8 +106,14 @@ def processar():
 
     def executar_extracao():
         try:
-            resultado = extrair_documentos(documentos, on_progress=reportar_progresso)
+            resultado = extrair_documentos(
+                documentos,
+                on_progress=reportar_progresso,
+                cancel_event=cancel_event,
+            )
             eventos.put({"type": "complete", "result": resultado})
+        except ProcessamentoCancelado:
+            eventos.put({"type": "cancelled"})
         except ValueError as exc:
             eventos.put({"type": "error", "message": str(exc)})
         except RuntimeError as exc:
@@ -121,17 +128,22 @@ def processar():
     Thread(target=executar_extracao, daemon=True).start()
 
     def transmitir_eventos():
-        while True:
-            evento = eventos.get()
-            if evento is None:
-                break
-            yield json.dumps(evento, ensure_ascii=False) + "\n"
+        try:
+            while True:
+                evento = eventos.get()
+                if evento is None:
+                    break
+                yield json.dumps(evento, ensure_ascii=False) + "\n"
+        finally:
+            cancel_event.set()
 
-    return Response(
+    response = Response(
         transmitir_eventos(),
         mimetype="application/x-ndjson",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )
+    response.call_on_close(cancel_event.set)
+    return response
 
 
 if __name__ == "__main__":

@@ -45,6 +45,8 @@
       cursor: wait;
       opacity: 0.7;
     }
+    .cancel-button { background: #8b1e1e; }
+    .cancel-button:hover { background: #6f1818; }
     .hint { color: #536078; font-size: 0.92rem; }
     .error {
       margin-top: 1.5rem;
@@ -156,8 +158,10 @@
         </div>
       </div>
     </div>
+    <button id="cancel-button" class="cancel-button" type="button" hidden>Cancelar processamento</button>
 
     <div id="request-error" class="error" role="alert" hidden></div>
+    <div id="request-status" class="hint" role="status" hidden></div>
     {% if error %}
       <div class="error" role="alert">{{ error }}</div>
     {% endif %}
@@ -177,11 +181,22 @@
     const progressMessage = document.querySelector("#progress-message");
     const progressDetails = document.querySelector("#progress-details");
     const requestError = document.querySelector("#request-error");
+    const requestStatus = document.querySelector("#request-status");
     const resultPanel = document.querySelector("#result-panel");
     const resultText = document.querySelector("#result-text");
     const downloadResult = document.querySelector("#download-result");
     const submitButton = form.querySelector('button[type="submit"]');
+    const cancelButton = document.querySelector("#cancel-button");
     let downloadUrl = null;
+    let abortController = null;
+
+    cancelButton.addEventListener("click", () => {
+      if (!abortController) return;
+      cancelButton.disabled = true;
+      cancelButton.textContent = "Cancelando...";
+      progressMessage.textContent = "Cancelando processamento...";
+      abortController.abort();
+    });
 
     fileInput.addEventListener("change", () => {
       const count = fileInput.files.length;
@@ -198,18 +213,24 @@
         : "Enviando arquivos para análise...";
       progressDetails.textContent = "";
       requestError.hidden = true;
+      requestStatus.hidden = true;
       resultPanel.hidden = true;
       downloadResult.hidden = true;
       progress.hidden = false;
       progress.setAttribute("aria-busy", "true");
       submitButton.disabled = true;
       submitButton.textContent = "Processando...";
+      cancelButton.disabled = false;
+      cancelButton.textContent = "Cancelar processamento";
+      cancelButton.hidden = false;
+      abortController = new AbortController();
 
       try {
         const response = await fetch("/processar", {
           method: "POST",
           body: new FormData(form),
           headers: { Accept: "application/x-ndjson" },
+          signal: abortController.signal,
         });
 
         if (!response.ok) {
@@ -221,6 +242,7 @@
         const decoder = new TextDecoder();
         let pending = "";
         let completed = false;
+        let cancelled = false;
 
         const processEvent = (line) => {
           if (!line.trim()) return;
@@ -244,6 +266,10 @@
             completed = true;
           } else if (data.type === "error") {
             throw new Error(data.message);
+          } else if (data.type === "cancelled") {
+            requestStatus.textContent = "Processamento cancelado.";
+            requestStatus.hidden = false;
+            cancelled = true;
           }
         };
 
@@ -256,15 +282,24 @@
           if (done) break;
         }
         if (pending.trim()) processEvent(pending);
-        if (!completed) throw new Error("A conexão foi encerrada antes da conclusão.");
+        if (!completed && !cancelled) throw new Error("A conexão foi encerrada antes da conclusão.");
       } catch (error) {
-        requestError.textContent = error.message;
-        requestError.hidden = false;
+        if (error.name === "AbortError") {
+          requestStatus.textContent = "Processamento cancelado.";
+          requestStatus.hidden = false;
+        } else {
+          requestError.textContent = error.message;
+          requestError.hidden = false;
+        }
       } finally {
         progress.hidden = true;
         progress.setAttribute("aria-busy", "false");
         submitButton.disabled = false;
         submitButton.textContent = "Extrair informações";
+        cancelButton.hidden = true;
+        cancelButton.disabled = false;
+        cancelButton.textContent = "Cancelar processamento";
+        abortController = null;
       }
     });
 

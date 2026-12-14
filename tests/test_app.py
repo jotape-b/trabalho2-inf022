@@ -1,10 +1,11 @@
 import io
+from threading import Event
 import unittest
 from html import unescape
 from unittest.mock import patch
 
 import app
-from extracao import MAX_DOCUMENTS
+from extracao import MAX_DOCUMENTS, ProcessamentoCancelado
 
 
 class AppTests(unittest.TestCase):
@@ -21,6 +22,7 @@ class AppTests(unittest.TestCase):
         self.assertIn(b'aria-busy="false"', response.data)
         self.assertIn(b'id="progress-details"', response.data)
         self.assertIn(b'id="download-result"', response.data)
+        self.assertIn(b'id="cancel-button"', response.data)
 
     @patch("app.extrair_documentos", return_value='{"DG": "Diretoria-Geral"}')
     def test_valid_pdf_returns_extraction_text(self, extrair):
@@ -37,8 +39,12 @@ class AppTests(unittest.TestCase):
 
     @patch("app.extrair_documentos")
     def test_streams_progress_and_uses_independent_upload_stream(self, extrair):
-        def extrair_com_progresso(documentos, on_progress):
-            self.assertEqual(documentos[0][1].read(), b"%PDF-1.7\nconteudo")
+        observed_uploads = []
+        observed_cancel_events = []
+
+        def extrair_com_progresso(documentos, on_progress, cancel_event):
+            observed_uploads.append(documentos[0][1].read())
+            observed_cancel_events.append(cancel_event)
             on_progress("gemini-4-hydrogen", 2, 3, 7)
             return '{"DG": "Diretoria-Geral"}'
 
@@ -57,6 +63,39 @@ class AppTests(unittest.TestCase):
         self.assertIn('"attempts_remaining": 7', body)
         self.assertIn('"type": "complete"', body)
         self.assertIn('"result": "{\\"DG\\": \\"Diretoria-Geral\\"}"', body)
+        self.assertEqual(observed_uploads, [b"%PDF-1.7\nconteudo"])
+        self.assertTrue(observed_cancel_events[0].is_set())
+
+    @patch("app.extrair_documentos")
+    def test_closing_progress_stream_signals_processing_cancellation(self, extrair):
+        started = Event()
+        cancelled = Event()
+        document_names = []
+
+        def wait_for_cancellation(documentos, on_progress, cancel_event):
+            document_names.append(documentos[0][0])
+            on_progress("gemini-4-hydrogen", 1, 3, 8)
+            started.set()
+            if cancel_event.wait(2):
+                cancelled.set()
+                raise ProcessamentoCancelado("Processamento cancelado.")
+
+        extrair.side_effect = wait_for_cancellation
+        response = self.client.post(
+            "/processar",
+            data={"documents": (io.BytesIO(b"%PDF-1.7\nconteudo"), "org.pdf")},
+            content_type="multipart/form-data",
+            buffered=False,
+        )
+
+        try:
+            self.assertTrue(started.wait(1))
+            next(response.response)
+            response.close()
+            self.assertTrue(cancelled.wait(1))
+            self.assertEqual(document_names, ["org.pdf"])
+        finally:
+            response.close()
 
     @patch("app.extrair_documentos")
     def test_rejects_non_pdf(self, extrair):

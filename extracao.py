@@ -3,6 +3,7 @@ import os
 import time
 import unicodedata
 from pathlib import Path
+from threading import Event
 from typing import BinaryIO, Callable, Optional, Sequence
 
 from dotenv import load_dotenv
@@ -46,6 +47,10 @@ SYSTEM_INSTRUCTION = (
 )
 
 
+class ProcessamentoCancelado(Exception):
+    pass
+
+
 def sanitizar_ascii(texto: str) -> str:
     return unicodedata.normalize("NFKD", texto).encode("ascii", "ignore").decode("ascii")
 
@@ -63,18 +68,25 @@ def _criar_cliente() -> genai.Client:
 def extrair_documentos(
     documentos: Sequence[tuple[str, BinaryIO]],
     on_progress: Optional[Callable[[str, int, int, int], None]] = None,
+    cancel_event: Optional[Event] = None,
 ) -> str:
     if not documentos:
         raise ValueError("Selecione ao menos um arquivo PDF.")
     if len(documentos) > MAX_DOCUMENTS:
         raise ValueError(f"Envie no máximo {MAX_DOCUMENTS} arquivos PDF.")
 
+    def verificar_cancelamento():
+        if cancel_event is not None and cancel_event.is_set():
+            raise ProcessamentoCancelado("Processamento cancelado.")
+
+    verificar_cancelamento()
     client = _criar_cliente()
     arquivos_enviados = []
 
     try:
         conteudos = []
         for nome_arquivo, arquivo in documentos:
+            verificar_cancelamento()
             upload = client.files.upload(
                 file=arquivo,
                 config=types.UploadFileConfig(
@@ -83,6 +95,7 @@ def extrair_documentos(
                 ),
             )
             arquivos_enviados.append(upload)
+            verificar_cancelamento()
             conteudos.extend((f"Documento anexado: {nome_arquivo}", upload))
 
         conteudos.append(PROMPT)
@@ -96,6 +109,7 @@ def extrair_documentos(
         total_tentativas = len(MODELOS_DISPONIVEIS) * MAX_TENTATIVAS_POR_MODELO
         for modelo in MODELOS_DISPONIVEIS:
             for tentativa in range(1, MAX_TENTATIVAS_POR_MODELO + 1):
+                verificar_cancelamento()
                 numero_tentativa += 1
                 if on_progress is not None:
                     on_progress(
@@ -110,12 +124,18 @@ def extrair_documentos(
                         contents=conteudos,
                         config=configuracao,
                     )
+                    verificar_cancelamento()
                     break
                 except APIError as exc:
+                    verificar_cancelamento()
                     if exc.code not in (429, 503):
                         raise
                     if tentativa < MAX_TENTATIVAS_POR_MODELO:
-                        time.sleep(10)
+                        if cancel_event is not None:
+                            if cancel_event.wait(10):
+                                verificar_cancelamento()
+                        else:
+                            time.sleep(10)
             if response is not None:
                 break
 
