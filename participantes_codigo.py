@@ -5,17 +5,21 @@ from pathlib import Path
 from google import genai
 from google.genai import types
 from google.genai.errors import APIError
+import unicodedata
+from google.genai import types
+
+def sanitizar_ascii(texto: str) -> str:
+    sem_acentos = unicodedata.normalize("NFKD", texto).encode("ascii", "ignore").decode("ascii")
+    return sem_acentos
 
 # Inicializa o cliente usando a variável de ambiente GEMINI_API_KEY
 client = genai.Client(api_key=os.environ.get("GEMINI_API_KEY"))
 
 # Caminhos dos documentos PDF e do arquivo de saída
 arquivos_pdf = [
-    "arquivos/Organograma.pdf",
-    "arquivos/Cadeia de Valor.pdf",
-    "arquivos/Regulamento Geral.pdf",
+    "arquivos/1.2. Entendimento do objeto- Registro de atos de pessoal no sistema e-Pessoal no TCU. .pdf"
 ]
-arquivo_saida = Path("resposta_modelo.json")
+arquivo_saida = Path("respostas/resposta_modelo.json")
 
 # Fila de modelos gratuitos caso o principal esteja sobrecarregado
 modelos_disponiveis = [
@@ -34,7 +38,14 @@ try:
             raise FileNotFoundError(f"Arquivo não encontrado: {caminho}")
 
         print(f"Enviando {arquivo_path.name}...")
-        upload = client.files.upload(file=arquivo_path)
+        with arquivo_path.open("rb") as arquivo:
+            upload = client.files.upload(
+                file=arquivo,
+                config=types.UploadFileConfig(
+                    display_name=sanitizar_ascii(arquivo_path.name),
+                    mime_type="application/pdf",
+                ),
+            )
         arquivos_enviados.append((arquivo_path.name, upload))
 
     # 2. Monta a lista de conteúdos rotulando cada PDF antes do arquivo enviado
@@ -44,16 +55,25 @@ try:
         conteudos.append(arquivo_api)
 
     prompt = (
-        """Os três documentos fornecidos tratam da estrutura organizacional do Tribunal Regional do Trabalho da Quinta Região, com o Organograma e a Cadeia de Valor servindo de complemento ao Regulamento Geral. Extraia a lista de unidades administrativas que possuem atuação direta no ciclo de vida da estrutura organizacional do TRT. Inclua cargos individuais e coordenadorias caso os mesmos sejam relevantes e de alta hierarquia. Apresente o resultado apenas no formato de lista simples {"SIGLA": "Nome da Unidade Principal",}, e organize a saída por ordem decrescente de acordo com a hierarquia interna da organização. Caso não haja uma sigla predefinida, crie a sigla usando as iniciais do termo ignorando os conectivos . A saída DEVE ser um schema JSON nos moldes apresentados.
-            Exemplo:
-            DG - Diretoria-Geral
-            CSAC - Coordenadoria de Serviços de Apoio e Conservação
-            CSI - Coordenadoria de Segurança Institucional
-            SVC - Coordenadoria de Contabilidade
-            CML - Coordenadoria de Material e Logística
-            SA - Secretaria de Administração
-            SOF - Secretaria de Orçamento e Finanças
-            CLC - Coordenadoria de Licitações e Contratos"""
+        """
+            Analise todos os documentos em PDF anexados e utilize o conteúdo deles como fonte exclusiva de verdade. Caso haja mais de um documento, considere os papéis, relações e complementariedades entre eles conforme o próprio texto anexado.
+
+            Extraia as unidades administrativas que possuem atuação direta no ciclo de vida da estrutura organizacional descrita nos documentos. Inclua cargos individuais e coordenadorias quando forem relevantes e de alta hierarquia dentro da estrutura apresentada.
+
+            Regras de formatação e organização:
+            1. Retorne APENAS um objeto JSON válido (sem texto introdutório, explicações ou blocos de markdown fora do JSON), no formato {"SIGLA": "Nome da Unidade ou Cargo"}.
+            2. Ordene os itens por ordem decrescente de hierarquia (do nível mais alto para o mais baixo) de acordo com a estrutura organizacional descrita nos PDFs.
+            3. Utilize a sigla predefinida quando existir nos documentos. Caso não exista, crie uma sigla em letras maiúsculas usando as iniciais do nome oficial, ignorando conectivos (como preposições, artigos e conjunções), evitando siglas duplicadas.
+            4. Não inclua vírgula após o último par chave-valor do objeto JSON.
+
+            Exemplo ilustrativo de formato de saída:
+            {
+            "DG": "Diretoria-Geral",
+            "SA": "Secretaria de Administração",
+            "SOF": "Secretaria de Orçamento e Finanças",
+            "CLC": "Coordenadoria de Licitações e Contratos"
+            }
+        """
     )
     conteudos.append(prompt)
 
