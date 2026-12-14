@@ -93,6 +93,16 @@
       color: #155b34;
       background: #eaf7ef;
     }
+    .download-link {
+      display: inline-block;
+      margin-top: 0.5rem;
+      border-radius: 6px;
+      padding: 0.7rem 1rem;
+      color: white;
+      background: #174ea6;
+      text-decoration: none;
+    }
+    .download-link:hover { background: #123d82; }
     @keyframes spin {
       to { transform: rotate(360deg); }
     }
@@ -155,6 +165,7 @@
     <section id="result-panel" {% if not resultado %}hidden{% endif %}>
       <div class="success" role="status">Processamento concluído. Resultado recebido.</div>
       <h2>Resultado</h2>
+      <a id="download-result" class="download-link" hidden>Baixar resultado .json</a>
       <pre id="result-text">{{ resultado or "" }}</pre>
     </section>
   </main>
@@ -168,7 +179,9 @@
     const requestError = document.querySelector("#request-error");
     const resultPanel = document.querySelector("#result-panel");
     const resultText = document.querySelector("#result-text");
+    const downloadResult = document.querySelector("#download-result");
     const submitButton = form.querySelector('button[type="submit"]');
+    let downloadUrl = null;
 
     fileInput.addEventListener("change", () => {
       const count = fileInput.files.length;
@@ -186,6 +199,7 @@
       progressDetails.textContent = "";
       requestError.hidden = true;
       resultPanel.hidden = true;
+      downloadResult.hidden = true;
       progress.hidden = false;
       progress.setAttribute("aria-busy", "true");
       submitButton.disabled = true;
@@ -217,7 +231,15 @@
               `Tentativa ${data.attempt} de ${data.attempts_per_model} neste modelo. ` +
               `Restam ${data.attempts_remaining} tentativa${data.attempts_remaining === 1 ? "" : "s"}.`;
           } else if (data.type === "complete") {
-            resultText.textContent = data.result;
+            const jsonResult = JSON.parse(data.result);
+            resultText.textContent = JSON.stringify(jsonResult, null, 2);
+            if (downloadUrl) URL.revokeObjectURL(downloadUrl);
+            downloadUrl = URL.createObjectURL(
+              new Blob([resultText.textContent], { type: "application/json;charset=utf-8" }),
+            );
+            downloadResult.href = downloadUrl;
+            downloadResult.download = "resultado.json";
+            downloadResult.hidden = false;
             resultPanel.hidden = false;
             completed = true;
           } else if (data.type === "error") {
@@ -244,6 +266,10 @@
         submitButton.disabled = false;
         submitButton.textContent = "Extrair informações";
       }
+    });
+
+    window.addEventListener("beforeunload", () => {
+      if (downloadUrl) URL.revokeObjectURL(downloadUrl);
     });
   </script>
 </body>

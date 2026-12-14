@@ -20,6 +20,7 @@ class AppTests(unittest.TestCase):
         self.assertIn(b'id="progress"', response.data)
         self.assertIn(b'aria-busy="false"', response.data)
         self.assertIn(b'id="progress-details"', response.data)
+        self.assertIn(b'id="download-result"', response.data)
 
     @patch("app.extrair_documentos", return_value='{"DG": "Diretoria-Geral"}')
     def test_valid_pdf_returns_extraction_text(self, extrair):
@@ -55,6 +56,7 @@ class AppTests(unittest.TestCase):
         self.assertIn('"attempt": 2', body)
         self.assertIn('"attempts_remaining": 7', body)
         self.assertIn('"type": "complete"', body)
+        self.assertIn('"result": "{\\"DG\\": \\"Diretoria-Geral\\"}"', body)
 
     @patch("app.extrair_documentos")
     def test_rejects_non_pdf(self, extrair):
