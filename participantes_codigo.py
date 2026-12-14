@@ -6,14 +6,25 @@ from google import genai
 from google.genai import types
 from google.genai.errors import APIError
 import unicodedata
-from google.genai import types
+from avaliador import avaliar_extracao
+from dotenv import load_dotenv
+
 
 def sanitizar_ascii(texto: str) -> str:
-    sem_acentos = unicodedata.normalize("NFKD", texto).encode("ascii", "ignore").decode("ascii")
+    sem_acentos = unicodedata.normalize("NFKD", texto).encode(
+        "ascii", "ignore").decode("ascii")
     return sem_acentos
 
-# Inicializa o cliente usando a variável de ambiente GEMINI_API_KEY
-client = genai.Client(api_key=os.environ.get("GEMINI_API_KEY"))
+
+# Carrega a chave do arquivo .env ao lado deste script, sem sobrescrever o ambiente.
+load_dotenv(Path(__file__).with_name(".env"))
+api_key = os.environ.get("GEMINI_API_KEY")
+if not api_key:
+    raise RuntimeError(
+        "GEMINI_API_KEY não encontrada. Defina-a no ambiente ou no arquivo .env."
+    )
+
+client = genai.Client(api_key=api_key)
 
 # Caminhos dos documentos PDF e do arquivo de saída
 arquivos_pdf = [
@@ -126,3 +137,25 @@ finally:
     # 5. Remove os arquivos temporários dos servidores
     for _, arquivo_api in arquivos_enviados:
         client.files.delete(name=arquivo_api.name)
+
+# 1. Converte a resposta JSON do modelo em dicionário Python (este é o seu 'predito')
+dados_json = json.loads(response.text)
+
+# Salva a saída do modelo em disco
+with arquivo_saida.open("w", encoding="utf-8") as f:
+    json.dump(dados_json, f, ensure_ascii=False, indent=2)
+
+# 2. Carrega o gabarito correspondente aos PDFs analisados
+caminho_gabarito = Path("gabaritos/gabarito.json")
+with caminho_gabarito.open("r", encoding="utf-8") as f:
+    gabarito = json.load(f)
+
+# 3. Insere 'dados_json' como 'predito' na função de avaliação
+resultado_avaliacao = avaliar_extracao(
+    predito=dados_json,
+    gabarito=gabarito,
+    limiar_similaridade=0.85,
+)
+
+print("\n=== AVALIAÇÃO DA EXTRAÇÃO ===")
+print(json.dumps(resultado_avaliacao, ensure_ascii=False, indent=2))
