@@ -28,9 +28,29 @@
     p { line-height: 1.5; }
     input, button { font: inherit; }
     input[type="file"] {
-      display: block;
-      width: 100%;
-      margin: 1.25rem 0;
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      padding: 0;
+      margin: -1px;
+      overflow: hidden;
+      clip: rect(0, 0, 0, 0);
+      white-space: nowrap;
+      border: 0;
+    }
+    .file-picker {
+      display: inline-block;
+      margin: 1.25rem 0 0.5rem;
+      border-radius: 6px;
+      padding: 0.7rem 1rem;
+      color: white;
+      background: #174ea6;
+      cursor: pointer;
+    }
+    .file-picker:hover { background: #123d82; }
+    input[type="file"]:focus-visible + .file-picker {
+      outline: 3px solid #8db8f2;
+      outline-offset: 2px;
     }
     button {
       border: 0;
@@ -142,8 +162,10 @@
     <p class="hint">Limite total: 50 MB.</p>
     <form method="post" enctype="multipart/form-data">
       <label for="documents">Documentos PDF</label>
+      <br>
       <input id="documents" name="documents" type="file" accept=".pdf,application/pdf" multiple required>
-      <p class="hint" id="file-summary" aria-live="polite"></p>
+      <label class="file-picker" for="documents">Escolher arquivos</label>
+      <p class="hint" id="file-summary" aria-live="polite">Nenhum arquivo escolhido</p>
       <button type="submit">Extrair informações</button>
     </form>
 
@@ -202,7 +224,7 @@
       const count = fileInput.files.length;
       fileSummary.textContent = count
         ? `${count} arquivo${count === 1 ? "" : "s"} selecionado${count === 1 ? "" : "s"}.`
-        : "";
+        : "Nenhum arquivo escolhido";
     });
 
     form.addEventListener("submit", async (event) => {

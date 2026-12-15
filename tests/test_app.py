@@ -18,6 +18,8 @@ class AppTests(unittest.TestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertIn(b'type="file"', response.data)
+        self.assertIn("Escolher arquivos".encode(), response.data)
+        self.assertIn("Nenhum arquivo escolhido".encode(), response.data)
         self.assertIn(b'id="progress"', response.data)
         self.assertIn(b'aria-busy="false"', response.data)
         self.assertIn(b'id="progress-details"', response.data)
